@@ -8,7 +8,7 @@ function Layout({children}) {
     const navigate = useNavigate();
     const location = useLocation();
     const {user} = useSelector((state) => state.user);
-
+    console.log(user)
     const userMenu = [
 
         {

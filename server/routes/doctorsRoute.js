@@ -24,9 +24,31 @@ router.get("/get-doctor-info-by-user-id/:userId", authMiddleware, async(req, res
     }
 });
 
-router.post("/get-doctor-info-by-id", authMiddleware, async(req, res) => {
+router.get("/get-doctor-info-by-id/:doctorId", authMiddleware, async(req, res) => {
     try{
-        console.log(_id);
+        console.log(req.params.doctorId);
+        const doctor = await Doctor.findOne({_id: req.params.doctorId});
+
+        console.log(doctor.firstName);
+        console.log(doctor.lastName);
+
+        res.status(200).send({
+            success: true,
+            message: "Doctor info fetched successfully",
+            data: doctor,
+        })
+        
+    }catch (error){
+        
+        res
+        .status(500)
+        .send({message: "Error getting doctor info", success: false, error});
+    }
+});
+
+router.post("/get-doctor-info-by-id/", authMiddleware, async(req, res) => {
+    try{
+        console.log(req.body.doctorId);
         const doctor = await Doctor.findOne({_id: req.body.doctorId});
 
         console.log(doctor.firstName);
@@ -39,6 +61,7 @@ router.post("/get-doctor-info-by-id", authMiddleware, async(req, res) => {
         })
         
     }catch (error){
+        
         res
         .status(500)
         .send({message: "Error getting doctor info", success: false, error});

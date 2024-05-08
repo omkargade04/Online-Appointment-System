@@ -13,6 +13,7 @@ function Home() {
   const getData= async() => {
     try{
       dispatch(showLoading())
+      
       const response = await axios.get(`${process.env.REACT_APP_BASE_URL}/api/user/get-all-approved-doctors`,
       {
         headers: {

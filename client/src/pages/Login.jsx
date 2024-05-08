@@ -43,7 +43,7 @@ function Login() {
       >
         <div className="flex justify-between pt-10">
           <div className="title">
-            <h1>Welocome to your Online Appointment System Application</h1>
+            <h1>Welcome to your Online Appointment System Application</h1>
           </div>
           <div>
             {collapsed ? (

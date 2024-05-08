@@ -1,3 +1,4 @@
+/* eslint-disable react-hooks/exhaustive-deps */
 import Layout from "../components/Layout";
 import { useNavigate, useParams } from "react-router-dom";
 import toast from "react-hot-toast";
@@ -15,25 +16,27 @@ function BookAppointment() {
   const params = useParams();
   const navigate = useNavigate();
   const { user } = useSelector((state) => state.user);
-  const [doctor, setDoctor] = useState(null);
+  const [doctor, setDoctor] = useState();
   const dispatch = useDispatch();
   
   const getDoctorData = async () => {
     setIsAvailable(false);
     try {
       dispatch(showLoading());
-      const response = await axios.post(
-        `${process.env.REACT_APP_BASE_URL}/api/doctor/get-doctor-info-by-id`,
-        {
-          doctorId: params.doctorId,
-        },
+      
+      console.log(params.doctorId);
+
+      const response = await axios.get(
+        `${process.env.REACT_APP_BASE_URL}/api/doctor/get-doctor-info-by-id/${params.doctorId}`,
         {
           headers: {
-            Authorization: `Bearer ${localStorage.getItem("token")}`,
+            Authorization: "Bearer " + localStorage.getItem("token"),
           },
         }
       );
       dispatch(hideLoading());
+      console.log(doctor);
+      console.log(response.data.data);
       if (response.data.success) {
         setDoctor(response.data.data);
       }
@@ -41,6 +44,7 @@ function BookAppointment() {
       dispatch(hideLoading());
     }
   };
+
 
   const bookNow = async () => {
     try {
