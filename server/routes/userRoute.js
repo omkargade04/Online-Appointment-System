@@ -6,6 +6,7 @@ const bcrypt = require("bcryptjs");
 const jwt = require("jsonwebtoken");
 const authMiddleware = require("../middlewares/authMiddleware");
 const Appointment = require("../models/appointmentModel");
+const DoctorSchedule = require("../models/doctorScheduleModel");
 const moment = require('moment');
 
 router.post("/register", async(req, res) => {
@@ -176,11 +177,135 @@ router.get("/get-all-approved-doctors", authMiddleware, async(req, res) => {
 
 router.post("/book-appointment", authMiddleware, async(req, res) => {
     try{
+        const { doctorId, date, time, userId } = req.body;
+        
+        if (!doctorId || !date || !time) {
+            return res.status(400).send({
+                message: "Missing required fields: doctorId, date, and time are required",
+                success: false,
+            });
+        }
+        
+        const dateObj = moment(date, "DD-MM-YYYY");
+        if (!dateObj.isValid()) {
+            return res.status(400).send({
+                message: "Invalid date format. Use DD-MM-YYYY",
+                success: false,
+            });
+        }
+        
+        if (dateObj.isBefore(moment().startOf('day'))) {
+            return res.status(400).send({
+                message: "Cannot book appointments for past dates",
+                success: false,
+            });
+        }
+        
+        const timeObj = moment(time, "HH:mm");
+        if (!timeObj.isValid()) {
+            return res.status(400).send({
+                message: "Invalid time format. Use HH:mm",
+                success: false,
+            });
+        }
+        
+        const days = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
+        const dayName = days[dateObj.day()];
+        
+        let schedule = await DoctorSchedule.findOne({ doctorId });
+        if (schedule) {
+            const daySchedule = schedule.weeklySchedule.find(d => d.day === dayName);
+            
+            if (!daySchedule || !daySchedule.isAvailable || daySchedule.slots.length === 0) {
+                return res.status(400).send({
+                    message: `Doctor is not available on ${dayName}s`,
+                    success: false,
+                    errorType: 'NOT_AVAILABLE',
+                });
+            }
+            
+            const generateTimeSlots = (startTime, endTime, durationMinutes) => {
+                const slots = [];
+                let current = moment(startTime, "HH:mm");
+                const end = moment(endTime, "HH:mm");
+                
+                while (current.isBefore(end)) {
+                    const next = moment(current).add(durationMinutes, 'minutes');
+                    if (next.isAfter(end)) break;
+                    
+                    slots.push({
+                        startTime: current.format("HH:mm"),
+                        endTime: next.format("HH:mm"),
+                    });
+                    
+                    current = next;
+                }
+                
+                return slots;
+            };
+            
+            const isTimeInSlot = (time, slot) => {
+                const t = moment(time, "HH:mm");
+                const start = moment(slot.startTime, "HH:mm");
+                const end = moment(slot.endTime, "HH:mm");
+                return t.isSameOrAfter(start) && t.isBefore(end);
+            };
+            
+            let allSlots = [];
+            for (const slot of daySchedule.slots) {
+                const generatedSlots = generateTimeSlots(slot.startTime, slot.endTime, schedule.slotDuration);
+                allSlots = [...allSlots, ...generatedSlots];
+            }
+            
+            const isInWorkingHours = allSlots.some(slot => isTimeInSlot(time, slot));
+            
+            if (!isInWorkingHours) {
+                return res.status(400).send({
+                    message: `Selected time ${time} is outside doctor's working hours for ${dayName}`,
+                    success: false,
+                    errorType: 'OUTSIDE_HOURS',
+                    availableSlots: allSlots,
+                });
+            }
+        }
+        
+        const dateISO = dateObj.toISOString();
+        
+        const existingAppointments = await Appointment.find({
+            doctorId,
+            date: dateISO,
+            status: { $in: ['pending', 'approved'] }
+        });
+        
+        const requestTime = moment(time, "HH:mm");
+        const slotDuration = schedule?.slotDuration || 30;
+        
+        for (const apt of existingAppointments) {
+            const aptTime = moment(apt.time);
+            const aptTimeStr = aptTime.format("HH:mm");
+            
+            const aptStart = moment(aptTimeStr, "HH:mm");
+            const aptEnd = moment(aptTimeStr, "HH:mm").add(slotDuration, 'minutes');
+            const reqStart = requestTime;
+            const reqEnd = moment(time, "HH:mm").add(slotDuration, 'minutes');
+            
+            if (reqStart.isBefore(aptEnd) && reqEnd.isAfter(aptStart)) {
+                return res.status(400).send({
+                    message: `Time slot ${time} conflicts with an existing appointment at ${aptTimeStr}`,
+                    success: false,
+                    errorType: 'CONFLICT',
+                    conflictingTime: aptTimeStr,
+                });
+            }
+        }
+        
         req.body.status = "pending";
-        req.body.date = moment(req.body.date, "DD-MM-YYYY").toISOString();
-        req.body.time = moment(req.body.time, "HH:mm").toISOString();
+        req.body.date = dateISO;
+        req.body.time = moment(time, "HH:mm").toISOString();
+        
         const newAppointment = new Appointment(req.body);
-        await newAppointment.save();//pushing notification to doctor based on his userId
+        await newAppointment.save();
+        
         const user = await User.findOne({_id: req.body.doctorInfo.userId});
         user.unseenNotifications.push({
             type: "new-appointment-request",
@@ -188,6 +313,7 @@ router.post("/book-appointment", authMiddleware, async(req, res) => {
             onClickPath: '/doctor/appointments',
         });
         await user.save();
+        
         res.status(200).send({
             message: "Appointment booked successfully",
             success: true,
@@ -204,33 +330,131 @@ router.post("/book-appointment", authMiddleware, async(req, res) => {
 
 router.post("/check-booking-availability", authMiddleware, async(req, res) => {
     try{
-        const date = moment(req.body.date, "DD-MM-YYYY").toISOString();
-        const fromTime = moment(req.body.time, "HH:mm").subtract(1, 'hours').toISOString();
-        const toTime = moment(req.body.time, "HH:mm").add(1, 'hours').toISOString();
-        const doctorId = req.body.doctorId;
-        const appointments = await Appointment.find({
-            doctorId,
-            date,
-            time: {$gte: fromTime, $lte: toTime},
-        });
-        console.log(fromTime, toTime);
-        console.log(date);
-        if(appointments.length > 0){
-            return res.status(200).send({
-                message: "Appointment not available",
+        const { doctorId, date, time } = req.body;
+        
+        if (!doctorId || !date || !time) {
+            return res.status(400).send({
+                message: "DoctorId, date, and time are required",
                 success: false,
             });
-        }else{
-            return res.status(200).send({
-                message: "Appointment available",
-                success: true,
+        }
+        
+        const dateObj = moment(date, "DD-MM-YYYY");
+        if (!dateObj.isValid()) {
+            return res.status(400).send({
+                message: "Invalid date format",
+                success: false,
             });
         }
+        
+        const timeObj = moment(time, "HH:mm");
+        if (!timeObj.isValid()) {
+            return res.status(400).send({
+                message: "Invalid time format",
+                success: false,
+            });
+        }
+        
+        const days = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
+        const dayName = days[dateObj.day()];
+        
+        const schedule = await DoctorSchedule.findOne({ doctorId });
+        
+        if (schedule) {
+            const daySchedule = schedule.weeklySchedule.find(d => d.day === dayName);
+            
+            if (!daySchedule || !daySchedule.isAvailable || daySchedule.slots.length === 0) {
+                return res.status(200).send({
+                    message: `Doctor is not available on ${dayName}s`,
+                    success: false,
+                    errorType: 'NOT_AVAILABLE',
+                });
+            }
+            
+            const generateTimeSlots = (startTime, endTime, durationMinutes) => {
+                const slots = [];
+                let current = moment(startTime, "HH:mm");
+                const end = moment(endTime, "HH:mm");
+                
+                while (current.isBefore(end)) {
+                    const next = moment(current).add(durationMinutes, 'minutes');
+                    if (next.isAfter(end)) break;
+                    
+                    slots.push({
+                        startTime: current.format("HH:mm"),
+                        endTime: next.format("HH:mm"),
+                    });
+                    
+                    current = next;
+                }
+                
+                return slots;
+            };
+            
+            const isTimeInSlot = (time, slot) => {
+                const t = moment(time, "HH:mm");
+                const start = moment(slot.startTime, "HH:mm");
+                const end = moment(slot.endTime, "HH:mm");
+                return t.isSameOrAfter(start) && t.isBefore(end);
+            };
+            
+            let allSlots = [];
+            for (const slot of daySchedule.slots) {
+                const generatedSlots = generateTimeSlots(slot.startTime, slot.endTime, schedule.slotDuration);
+                allSlots = [...allSlots, ...generatedSlots];
+            }
+            
+            const isInWorkingHours = allSlots.some(slot => isTimeInSlot(time, slot));
+            
+            if (!isInWorkingHours) {
+                return res.status(200).send({
+                    message: `Selected time ${time} is outside doctor's working hours`,
+                    success: false,
+                    errorType: 'OUTSIDE_HOURS',
+                    availableSlots: allSlots,
+                });
+            }
+        }
+        
+        const dateISO = dateObj.toISOString();
+        const slotDuration = schedule?.slotDuration || 30;
+        
+        const existingAppointments = await Appointment.find({
+            doctorId,
+            date: dateISO,
+            status: { $in: ['pending', 'approved'] }
+        });
+        
+        const requestTime = moment(time, "HH:mm");
+        
+        for (const apt of existingAppointments) {
+            const aptTime = moment(apt.time);
+            const aptTimeStr = aptTime.format("HH:mm");
+            
+            const aptStart = moment(aptTimeStr, "HH:mm");
+            const aptEnd = moment(aptTimeStr, "HH:mm").add(slotDuration, 'minutes');
+            const reqStart = requestTime;
+            const reqEnd = moment(time, "HH:mm").add(slotDuration, 'minutes');
+            
+            if (reqStart.isBefore(aptEnd) && reqEnd.isAfter(aptStart)) {
+                return res.status(200).send({
+                    message: `Time slot conflicts with an existing appointment at ${aptTimeStr}`,
+                    success: false,
+                    errorType: 'CONFLICT',
+                    conflictingTime: aptTimeStr,
+                });
+            }
+        }
+        
+        return res.status(200).send({
+            message: "Appointment available",
+            success: true,
+        });
         
     }catch(error){
         console.log(error);
         res.status(500).send({
-            message: "Error booking appointment",
+            message: "Error checking appointment availability",
             success: false,
             error,
         });
