@@ -3,12 +3,13 @@ import Layout from '../../components/Layout'
 import { useDispatch } from 'react-redux';
 import {showLoading, hideLoading} from '../../redux/alertsSlice'
 import axios from 'axios'
-import { Table } from 'antd';
+import { Table, Button, Space } from 'antd';
 import toast from 'react-hot-toast';
 import moment from "moment";
+import { useNavigate } from 'react-router-dom';
 
 function DoctorsList() {
-
+    const navigate = useNavigate();
 
     const [doctors, setDoctors] = useState([]);
     const dispatch = useDispatch();
@@ -56,17 +57,15 @@ function DoctorsList() {
         {
             title: 'Name',
             dataIndex: 'name',
-            render: (text, record) => <span>{record.firstName}{record.lastName}</span>,
+            render: (text, record) => <span>{record.firstName} {record.lastName}</span>,
         },
         {
             title: 'Phone',
             dataIndex: 'phoneNumber',
         },
         {
-            title: 'Created At',
-            dataIndex: 'createdAt',
-            render: (text, record) => 
-                moment(record.createAt).format("DD-MM-YYYY"),
+            title: 'Specialization',
+            dataIndex: 'specialization',
         },
         {
             title: 'Status',
@@ -76,12 +75,19 @@ function DoctorsList() {
             title: 'Actions',
             dataIndex: 'actions',
             render: (text, record) => (
-                <div className="d-flex">
+                <Space>
+                    <Button 
+                        type="link" 
+                        size="small"
+                        onClick={() => navigate(`/admin/doctor-schedule/${record._id}`)}
+                    >
+                        Schedule
+                    </Button>
                     {record.status === "pending" && <h1 className="anchor" onClick={() => changeDoctorStatus(record, 'approved')}>Approve</h1>}
                     
                     {record.status === "approved" && <h1 className="anchor" onClick={() => changeDoctorStatus(record, 'blocked')}>Block</h1>}
                     
-                </div>
+                </Space>
             ),
         }
     ];
