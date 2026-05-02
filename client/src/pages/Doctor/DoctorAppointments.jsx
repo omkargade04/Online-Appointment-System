@@ -78,7 +78,7 @@ function DoctorAppointments() {
       render: (text, record) => (
         <span>
           {moment(record.date).format("DD-MM-YYYY")}{" "}
-          {moment(record.time).format("HH:mm")}
+          {record.startTime} - {record.endTime}
         </span>
       ),
     },

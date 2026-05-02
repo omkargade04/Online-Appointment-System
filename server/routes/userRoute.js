@@ -8,6 +8,7 @@ const authMiddleware = require("../middlewares/authMiddleware");
 const Appointment = require("../models/appointmentModel");
 const DoctorSchedule = require("../models/doctorScheduleModel");
 const moment = require('moment');
+const { isSlotWithinWorkingHours, doSlotsOverlap, generateTimeSlots } = require('../utils/timeSlotUtils');
 
 router.post("/register", async(req, res) => {
     try{
@@ -177,11 +178,11 @@ router.get("/get-all-approved-doctors", authMiddleware, async(req, res) => {
 
 router.post("/book-appointment", authMiddleware, async(req, res) => {
     try{
-        const { doctorId, date, time, userId } = req.body;
+        const { doctorId, date, startTime, endTime, userId } = req.body;
         
-        if (!doctorId || !date || !time) {
+        if (!doctorId || !date || !startTime || !endTime) {
             return res.status(400).send({
-                message: "Missing required fields: doctorId, date, and time are required",
+                message: "Missing required fields: doctorId, date, startTime, and endTime are required",
                 success: false,
             });
         }
@@ -201,10 +202,19 @@ router.post("/book-appointment", authMiddleware, async(req, res) => {
             });
         }
         
-        const timeObj = moment(time, "HH:mm");
-        if (!timeObj.isValid()) {
+        const startTimeObj = moment(startTime, "HH:mm");
+        const endTimeObj = moment(endTime, "HH:mm");
+        
+        if (!startTimeObj.isValid() || !endTimeObj.isValid()) {
             return res.status(400).send({
                 message: "Invalid time format. Use HH:mm",
+                success: false,
+            });
+        }
+        
+        if (startTimeObj.isSameOrAfter(endTimeObj)) {
+            return res.status(400).send({
+                message: "End time must be after start time",
                 success: false,
             });
         }
@@ -244,24 +254,18 @@ router.post("/book-appointment", authMiddleware, async(req, res) => {
                 return slots;
             };
             
-            const isTimeInSlot = (time, slot) => {
-                const t = moment(time, "HH:mm");
-                const start = moment(slot.startTime, "HH:mm");
-                const end = moment(slot.endTime, "HH:mm");
-                return t.isSameOrAfter(start) && t.isBefore(end);
-            };
-            
             let allSlots = [];
             for (const slot of daySchedule.slots) {
                 const generatedSlots = generateTimeSlots(slot.startTime, slot.endTime, schedule.slotDuration);
                 allSlots = [...allSlots, ...generatedSlots];
             }
             
-            const isInWorkingHours = allSlots.some(slot => isTimeInSlot(time, slot));
+            const requestSlot = { startTime, endTime };
+            const isInWorkingHours = isSlotWithinWorkingHours(requestSlot, allSlots);
             
             if (!isInWorkingHours) {
                 return res.status(400).send({
-                    message: `Selected time ${time} is outside doctor's working hours for ${dayName}`,
+                    message: `Selected time slot ${startTime} - ${endTime} is outside doctor's working hours for ${dayName}`,
                     success: false,
                     errorType: 'OUTSIDE_HOURS',
                     availableSlots: allSlots,
@@ -277,33 +281,31 @@ router.post("/book-appointment", authMiddleware, async(req, res) => {
             status: { $in: ['pending', 'approved'] }
         });
         
-        const requestTime = moment(time, "HH:mm");
-        const slotDuration = schedule?.slotDuration || 30;
+        const requestSlot = { startTime, endTime };
         
         for (const apt of existingAppointments) {
-            const aptTime = moment(apt.time);
-            const aptTimeStr = aptTime.format("HH:mm");
+            const aptSlot = { 
+                startTime: apt.startTime, 
+                endTime: apt.endTime 
+            };
             
-            const aptStart = moment(aptTimeStr, "HH:mm");
-            const aptEnd = moment(aptTimeStr, "HH:mm").add(slotDuration, 'minutes');
-            const reqStart = requestTime;
-            const reqEnd = moment(time, "HH:mm").add(slotDuration, 'minutes');
-            
-            if (reqStart.isBefore(aptEnd) && reqEnd.isAfter(aptStart)) {
+            if (doSlotsOverlap(requestSlot, aptSlot)) {
                 return res.status(400).send({
-                    message: `Time slot ${time} conflicts with an existing appointment at ${aptTimeStr}`,
+                    message: `Time slot ${startTime} - ${endTime} conflicts with an existing appointment at ${apt.startTime} - ${apt.endTime}`,
                     success: false,
                     errorType: 'CONFLICT',
-                    conflictingTime: aptTimeStr,
+                    conflictingSlot: aptSlot,
                 });
             }
         }
         
-        req.body.status = "pending";
-        req.body.date = dateISO;
-        req.body.time = moment(time, "HH:mm").toISOString();
+        const appointmentData = {
+            ...req.body,
+            status: "pending",
+            date: dateISO,
+        };
         
-        const newAppointment = new Appointment(req.body);
+        const newAppointment = new Appointment(appointmentData);
         await newAppointment.save();
         
         const user = await User.findOne({_id: req.body.doctorInfo.userId});
@@ -330,11 +332,11 @@ router.post("/book-appointment", authMiddleware, async(req, res) => {
 
 router.post("/check-booking-availability", authMiddleware, async(req, res) => {
     try{
-        const { doctorId, date, time } = req.body;
+        const { doctorId, date, startTime, endTime } = req.body;
         
-        if (!doctorId || !date || !time) {
+        if (!doctorId || !date || !startTime || !endTime) {
             return res.status(400).send({
-                message: "DoctorId, date, and time are required",
+                message: "DoctorId, date, startTime, and endTime are required",
                 success: false,
             });
         }
@@ -347,10 +349,19 @@ router.post("/check-booking-availability", authMiddleware, async(req, res) => {
             });
         }
         
-        const timeObj = moment(time, "HH:mm");
-        if (!timeObj.isValid()) {
+        const startTimeObj = moment(startTime, "HH:mm");
+        const endTimeObj = moment(endTime, "HH:mm");
+        
+        if (!startTimeObj.isValid() || !endTimeObj.isValid()) {
             return res.status(400).send({
-                message: "Invalid time format",
+                message: "Invalid time format. Use HH:mm",
+                success: false,
+            });
+        }
+        
+        if (startTimeObj.isSameOrAfter(endTimeObj)) {
+            return res.status(400).send({
+                message: "End time must be after start time",
                 success: false,
             });
         }
@@ -391,24 +402,18 @@ router.post("/check-booking-availability", authMiddleware, async(req, res) => {
                 return slots;
             };
             
-            const isTimeInSlot = (time, slot) => {
-                const t = moment(time, "HH:mm");
-                const start = moment(slot.startTime, "HH:mm");
-                const end = moment(slot.endTime, "HH:mm");
-                return t.isSameOrAfter(start) && t.isBefore(end);
-            };
-            
             let allSlots = [];
             for (const slot of daySchedule.slots) {
                 const generatedSlots = generateTimeSlots(slot.startTime, slot.endTime, schedule.slotDuration);
                 allSlots = [...allSlots, ...generatedSlots];
             }
             
-            const isInWorkingHours = allSlots.some(slot => isTimeInSlot(time, slot));
+            const requestSlot = { startTime, endTime };
+            const isInWorkingHours = isSlotWithinWorkingHours(requestSlot, allSlots);
             
             if (!isInWorkingHours) {
                 return res.status(200).send({
-                    message: `Selected time ${time} is outside doctor's working hours`,
+                    message: `Selected time slot ${startTime} - ${endTime} is outside doctor's working hours`,
                     success: false,
                     errorType: 'OUTSIDE_HOURS',
                     availableSlots: allSlots,
@@ -417,7 +422,6 @@ router.post("/check-booking-availability", authMiddleware, async(req, res) => {
         }
         
         const dateISO = dateObj.toISOString();
-        const slotDuration = schedule?.slotDuration || 30;
         
         const existingAppointments = await Appointment.find({
             doctorId,
@@ -425,23 +429,20 @@ router.post("/check-booking-availability", authMiddleware, async(req, res) => {
             status: { $in: ['pending', 'approved'] }
         });
         
-        const requestTime = moment(time, "HH:mm");
+        const requestSlot = { startTime, endTime };
         
         for (const apt of existingAppointments) {
-            const aptTime = moment(apt.time);
-            const aptTimeStr = aptTime.format("HH:mm");
+            const aptSlot = { 
+                startTime: apt.startTime, 
+                endTime: apt.endTime 
+            };
             
-            const aptStart = moment(aptTimeStr, "HH:mm");
-            const aptEnd = moment(aptTimeStr, "HH:mm").add(slotDuration, 'minutes');
-            const reqStart = requestTime;
-            const reqEnd = moment(time, "HH:mm").add(slotDuration, 'minutes');
-            
-            if (reqStart.isBefore(aptEnd) && reqEnd.isAfter(aptStart)) {
+            if (doSlotsOverlap(requestSlot, aptSlot)) {
                 return res.status(200).send({
-                    message: `Time slot conflicts with an existing appointment at ${aptTimeStr}`,
+                    message: `Time slot ${startTime} - ${endTime} conflicts with an existing appointment at ${apt.startTime} - ${apt.endTime}`,
                     success: false,
                     errorType: 'CONFLICT',
-                    conflictingTime: aptTimeStr,
+                    conflictingSlot: aptSlot,
                 });
             }
         }

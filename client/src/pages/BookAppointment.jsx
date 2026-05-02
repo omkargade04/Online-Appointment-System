@@ -24,7 +24,7 @@ const DAYS_MAP = {
 function BookAppointment() {
     const [isAvailable, setIsAvailable] = useState(false);
     const [date, setDate] = useState(null);
-    const [time, setTime] = useState(null);
+    const [selectedSlot, setSelectedSlot] = useState(null);
     const [slotsData, setSlotsData] = useState(null);
     const [schedule, setSchedule] = useState(null);
     const [errorMessage, setErrorMessage] = useState(null);
@@ -84,7 +84,7 @@ function BookAppointment() {
         
         setErrorMessage(null);
         setErrorType(null);
-        setTime(null);
+        setSelectedSlot(null);
         setIsAvailable(false);
         
         try {
@@ -113,7 +113,7 @@ function BookAppointment() {
     };
 
     const bookNow = async () => {
-        if (!date || !time) {
+        if (!date || !selectedSlot) {
             toast.error("Please select date and time");
             return;
         }
@@ -128,7 +128,8 @@ function BookAppointment() {
                     doctorInfo: doctor,
                     userInfo: user,
                     date: date,
-                    time: time,
+                    startTime: selectedSlot.startTime,
+                    endTime: selectedSlot.endTime,
                 },
                 {
                     headers: {
@@ -155,7 +156,7 @@ function BookAppointment() {
     };
 
     const selectTimeSlot = (slot) => {
-        setTime(slot.startTime);
+        setSelectedSlot(slot);
         setIsAvailable(true);
         setErrorMessage(null);
         setErrorType(null);
@@ -255,7 +256,7 @@ function BookAppointment() {
                 ) : (
                     <Row gutter={[8, 8]} className="mt-2">
                         {availableSlots.map((slot, idx) => {
-                            const isSelected = time === slot.startTime;
+                            const isSelected = selectedSlot && selectedSlot.startTime === slot.startTime && selectedSlot.endTime === slot.endTime;
                             return (
                                 <Col key={idx}>
                                     <Button
@@ -279,7 +280,7 @@ function BookAppointment() {
                             {bookedSlots.map((slot, idx) => (
                                 <Col key={idx}>
                                     <Button disabled>
-                                        {slot.time} (Booked)
+                                        {slot.startTime} - {slot.endTime} (Booked)
                                     </Button>
                                 </Col>
                             ))}
@@ -287,10 +288,10 @@ function BookAppointment() {
                     </div>
                 )}
                 
-                {isAvailable && (
+                {isAvailable && selectedSlot && (
                     <div className="mt-4">
                         <Alert
-                            message={`Selected: ${time}`}
+                            message={`Selected: ${selectedSlot.startTime} - ${selectedSlot.endTime}`}
                             description="Click 'Book Now' to confirm your appointment."
                             type="success"
                             showIcon
@@ -363,7 +364,7 @@ function BookAppointment() {
                                             if (value) {
                                                 const formattedDate = moment(value.$d).format("DD-MM-YYYY");
                                                 setDate(formattedDate);
-                                                setTime(null);
+                                                setSelectedSlot(null);
                                                 setIsAvailable(false);
                                                 setErrorMessage(null);
                                                 setErrorType(null);
@@ -371,7 +372,7 @@ function BookAppointment() {
                                             } else {
                                                 setDate(null);
                                                 setSlotsData(null);
-                                                setTime(null);
+                                                setSelectedSlot(null);
                                                 setIsAvailable(false);
                                             }
                                         }}

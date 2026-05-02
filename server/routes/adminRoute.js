@@ -6,6 +6,7 @@ const DoctorSchedule = require("../models/doctorScheduleModel");
 const Appointment = require("../models/appointmentModel");
 const authMiddleware = require("../middlewares/authMiddleware");
 const moment = require('moment');
+const { generateTimeSlots, getDayName, isTimeInSlot } = require('../utils/timeSlotUtils');
 
 router.get("/get-all-doctors", authMiddleware, async(req, res) => {
     try{
@@ -168,38 +169,6 @@ router.post("/update-doctor-schedule", authMiddleware, async(req, res) => {
     }
 });
 
-const generateTimeSlots = (startTime, endTime, durationMinutes) => {
-    const slots = [];
-    let current = moment(startTime, "HH:mm");
-    const end = moment(endTime, "HH:mm");
-    
-    while (current.isBefore(end)) {
-        const next = moment(current).add(durationMinutes, 'minutes');
-        if (next.isAfter(end)) break;
-        
-        slots.push({
-            startTime: current.format("HH:mm"),
-            endTime: next.format("HH:mm"),
-        });
-        
-        current = next;
-    }
-    
-    return slots;
-};
-
-const getDayName = (date) => {
-    const days = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
-    return days[moment(date, "DD-MM-YYYY").day()];
-};
-
-const isTimeInSlot = (time, slot) => {
-    const t = moment(time, "HH:mm");
-    const start = moment(slot.startTime, "HH:mm");
-    const end = moment(slot.endTime, "HH:mm");
-    return t.isSameOrAfter(start) && t.isBefore(end);
-};
-
 router.post("/get-available-slots", authMiddleware, async(req, res) => {
     try {
         const { doctorId, date } = req.body;
@@ -248,14 +217,27 @@ router.post("/get-available-slots", authMiddleware, async(req, res) => {
         });
         
         const bookedSlots = existingAppointments.map(apt => ({
-            time: moment(apt.time).format("HH:mm"),
+            startTime: apt.startTime,
+            endTime: apt.endTime,
             patient: apt.userInfo?.name || 'Unknown',
         }));
         
-        const bookedTimes = bookedSlots.map(b => b.time);
+        const isSlotOverlappingWithBooked = (slot, bookedSlots) => {
+            for (const booked of bookedSlots) {
+                const slotStart = moment(slot.startTime, "HH:mm");
+                const slotEnd = moment(slot.endTime, "HH:mm");
+                const bookedStart = moment(booked.startTime, "HH:mm");
+                const bookedEnd = moment(booked.endTime, "HH:mm");
+                
+                if (slotStart.isBefore(bookedEnd) && slotEnd.isAfter(bookedStart)) {
+                    return true;
+                }
+            }
+            return false;
+        };
         
         const availableSlots = allSlots.filter(slot => {
-            return !bookedTimes.some(bookedTime => isTimeInSlot(bookedTime, slot));
+            return !isSlotOverlappingWithBooked(slot, bookedSlots);
         });
         
         res.status(200).send({
