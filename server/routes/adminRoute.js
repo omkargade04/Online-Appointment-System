@@ -5,6 +5,7 @@ const User = require("../models/userModel");
 const DoctorSchedule = require("../models/doctorScheduleModel");
 const Appointment = require("../models/appointmentModel");
 const authMiddleware = require("../middlewares/authMiddleware");
+const adminMiddleware = require("../middlewares/adminMiddleware");
 const moment = require('moment');
 const { generateTimeSlots, getDayName, isTimeInSlot } = require('../utils/timeSlotUtils');
 
@@ -108,7 +109,7 @@ router.get("/get-doctor-schedule/:doctorId", authMiddleware, async(req, res) => 
     }
 });
 
-router.post("/update-doctor-schedule", authMiddleware, async(req, res) => {
+router.post("/update-doctor-schedule", adminMiddleware, async(req, res) => {
     try {
         const { doctorId, weeklySchedule, slotDuration } = req.body;
         
