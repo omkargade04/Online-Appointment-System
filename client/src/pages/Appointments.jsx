@@ -51,7 +51,7 @@ function Appointments() {
         {
             title: 'Date & Time',
             dataIndex: 'createdAt',
-            render: (text, record) => (<span>{moment(record.date).format("DD-MM-YYYY")} {moment(record.time).format("HH:mm")}</span>),
+            render: (text, record) => (<span>{moment(record.date).format("DD-MM-YYYY")} {record.startTime} - {record.endTime}</span>),
             
         },
         {

@@ -12,10 +12,6 @@ const appointmentSchema = new mongoose.Schema({
         type: Object,
         required: true,
     },
-    userInfo:{
-        type: Object,
-        required: true,
-    },
     doctorInfo:{
         type: Object,
         required: true,
@@ -24,7 +20,11 @@ const appointmentSchema = new mongoose.Schema({
         type: String,
         required: true,
     },
-    time:{
+    startTime:{
+        type: String,
+        required: true,
+    },
+    endTime:{
         type: String,
         required: true,
     },

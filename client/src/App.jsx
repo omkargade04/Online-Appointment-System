@@ -10,6 +10,7 @@ import PublicRoute from './components/PublicRoute';
 import ApplyDoctor from './pages/ApplyDoctor';
 import Notifications from './pages/Notifications';
 import DoctorsList from './pages/Admin/DoctorsList';
+import DoctorSchedule from './pages/Admin/DoctorSchedule';
 import Userslist from './pages/Admin/Userslist';
 import Profile from './pages/Doctor/Profile';
 import BookAppointment from './pages/BookAppointment';
@@ -57,6 +58,10 @@ function App() {
 
           <Route path='/admin/doctorslist' element = {<ProtectedRoute>
             <DoctorsList/>
+          </ProtectedRoute>}/>
+
+          <Route path='/admin/doctor-schedule/:doctorId' element = {<ProtectedRoute>
+            <DoctorSchedule/>
           </ProtectedRoute>}/>
 
           <Route path='/doctor/profile/:userId' element = {<ProtectedRoute>
